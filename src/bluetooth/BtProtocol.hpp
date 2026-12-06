@@ -46,6 +46,57 @@ inline const FirmwareProfile *findRunningFirmwareProfile(uint16_t manufacturer, 
     }
     return nullptr;
 }
+
+inline bool isSupportedAdvertisingUSB(uint32_t vendor, uint32_t product) {
+    return (vendor == 0x13d3 && (product == 0x3571 || product == 0x3570)) ||
+        (vendor == 0x0bda && (product == 0xb85b || product == 0xb85c));
+}
+
+// Tahoe bluetoothd's Found_USB_Dongle accepts bDeviceClass in {0xE0, 0xEF, 0xFF}.
+inline bool isAcceptableDongleDeviceClass(uint32_t deviceClass) {
+    const uint32_t offset = deviceClass - 0xe0u;
+    return offset <= 0x1fu && ((0x80008001u >> offset) & 1u) != 0;
+}
+
+// Composite USB devices that declare bDeviceClass == 0x00 ("see interface descriptors")
+// are skipped by Found_USB_Dongle even when interface 0 is 0xE0/0x01/0x01.
+inline bool needsWirelessClassNormalization(uint32_t deviceClass) {
+    return deviceClass == 0;
+}
+
+inline bool parseBDAddr(const uint8_t *params, size_t len, uint8_t out[6]) {
+    if (!params || !out || len != 7 || params[0] != 0)
+        return false;
+    memcpy(out, params + 1, 6);
+    return true;
+}
+
+inline bool isNonZeroBDAddr(const uint8_t addr[6]) {
+    if (!addr)
+        return false;
+    uint8_t allOr = 0;
+    uint8_t allAnd = 0xff;
+    for (size_t i = 0; i < 6; ++i) {
+        allOr |= addr[i];
+        allAnd &= addr[i];
+    }
+    return allOr != 0 && allAnd != 0xff;
+}
+
+inline bool formatBDAddr(const uint8_t addr[6], char *out, size_t capacity) {
+    const char *hex = "0123456789ABCDEF";
+    if (!addr || !out || capacity < 18)
+        return false;
+    size_t pos = 0;
+    for (int i = 5; i >= 0; --i) {
+        if (pos)
+            out[pos++] = ':';
+        out[pos++] = hex[(addr[i] >> 4) & 0x0f];
+        out[pos++] = hex[addr[i] & 0x0f];
+    }
+    out[pos] = '\0';
+    return true;
+}
 enum class Reply { Malformed, Unrelated, Pending, Complete, Failed };
 // Standard HCI replies, including their status byte. A capability proof must
 // come from actual Command Complete events, never a host API's return value.

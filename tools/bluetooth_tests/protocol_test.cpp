@@ -189,8 +189,52 @@ static void realFirmware(const char *file) {
         CHECK(!rtlParseFirmwareV2(f.data(), uint32_t(n), 0, 0, scratch.data(), 512, out.data(), uint32_t(out.size())));
 }
 
+static void hostPolicyAndDiagnostics() {
+    CHECK(isSupportedAdvertisingUSB(0x13d3, 0x3571));
+    CHECK(isSupportedAdvertisingUSB(0x13d3, 0x3570));
+    CHECK(isSupportedAdvertisingUSB(0x0bda, 0xb85b));
+    CHECK(isSupportedAdvertisingUSB(0x0bda, 0xb85c));
+    CHECK(!isSupportedAdvertisingUSB(0x0bda, 0xb852));
+    CHECK(!isSupportedAdvertisingUSB(0x0a5c, 0x21e8));
+
+    CHECK(isAcceptableDongleDeviceClass(0xe0));
+    CHECK(isAcceptableDongleDeviceClass(0xef));
+    CHECK(isAcceptableDongleDeviceClass(0xff));
+    CHECK(!isAcceptableDongleDeviceClass(0x00));
+    CHECK(!isAcceptableDongleDeviceClass(0x02));
+    CHECK(!isAcceptableDongleDeviceClass(0xe1));
+    CHECK(!isAcceptableDongleDeviceClass(0x100));
+    CHECK(needsWirelessClassNormalization(0x00));
+    CHECK(!needsWirelessClassNormalization(0xe0));
+    CHECK(!needsWirelessClassNormalization(0xef));
+    CHECK(!needsWirelessClassNormalization(0xff));
+
+    uint8_t addr[6] = {};
+    const uint8_t okReply[7] = {0x00, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11};
+    const uint8_t errReply[7] = {0x01, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11};
+    const uint8_t zeroAddr[6] = {0, 0, 0, 0, 0, 0};
+    const uint8_t ffAddr[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+    CHECK(!parseBDAddr(nullptr, 7, addr));
+    CHECK(!parseBDAddr(okReply, 6, addr));
+    CHECK(!parseBDAddr(okReply, 8, addr));
+    CHECK(!parseBDAddr(errReply, 7, addr));
+    CHECK(!parseBDAddr(okReply, 7, nullptr));
+    CHECK(parseBDAddr(okReply, 7, addr));
+    CHECK(isNonZeroBDAddr(addr));
+    CHECK(!isNonZeroBDAddr(zeroAddr));
+    CHECK(!isNonZeroBDAddr(ffAddr));
+    CHECK(!isNonZeroBDAddr(nullptr));
+
+    char text[18] = {};
+    CHECK(!formatBDAddr(addr, text, 17));
+    CHECK(!formatBDAddr(nullptr, text, sizeof(text)));
+    CHECK(!formatBDAddr(addr, nullptr, sizeof(text)));
+    CHECK(formatBDAddr(addr, text, sizeof(text)));
+    CHECK(strcmp(text, "11:22:33:44:55:66") == 0);
+}
+
 int main(int argc, char **argv) {
-    CHECK(argc == 2); replies(); advertising();
+    CHECK(argc == 2); replies(); advertising(); hostPolicyAndDiagnostics();
     fragments(); parser(); realFirmware(argv[1]);
     std::printf("Bluetooth portable tests passed (%u checks)\n", checks);
 }

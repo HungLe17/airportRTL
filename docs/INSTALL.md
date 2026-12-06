@@ -93,14 +93,20 @@ and the two replacement family entries to the same applicable macOS
 kernel range.
 
 In `NVRAM → Add → 7C436110-AB2A-4BBB-A880-FE41995C9F82 → boot-args`,
-append `-broadtekbeta` for the integrated BroadTek v0.2.0 on Tahoe. The
+the integrated BroadTek v0.2.0 targets Tahoe natively from v0.1.4 (keeping
+`-broadtekbeta` is still accepted, and `-broadtekoff` disables it). The
 working configuration also retained the reference EFI's
 `-broadtekp2poff`. The integrated AWDL path starts without a separate
 enable flag. When migrating from AirBridgeRTL, clear the old experimental
 `rtw89_awdl=1` and `rtw89_ble_extadv=1` settings.
 
-The working Tahoe EFI used these Bluetooth values as **Data** under
-`NVRAM → Add → 7C436110-AB2A-4BBB-A880-FE41995C9F82`.
+`BlueToolFixup` 2.7.0+ requires these Bluetooth values as **Data** under
+`NVRAM → Add → 7C436110-AB2A-4BBB-A880-FE41995C9F82` on macOS Sequoia and
+Tahoe. If Bluetooth previously failed on the machine, also add both keys
+(plus `bluetoothHostControllerSwitchBehavior`) to
+`NVRAM → Delete → 7C436110-AB2A-4BBB-A880-FE41995C9F82` or run OpenCore
+**Reset NVRAM** once so a stale `bluetoothExternalDongleFailed = 01` value
+is replaced.
 
 | Key | Value |
 | --- | --- |

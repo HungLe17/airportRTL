@@ -25,15 +25,59 @@ IO80211 UUIDs. Confirm the test EFI actually booted by checking the
 airportRTL bundle identifiers. Restore the earlier complete EFI if the Mac
 stops booting. [Manual OpenCore installation](INSTALL.md)
 
+## Bluetooth shows `Address: NULL`, `Chipset: BCM_4350C2`, or `bluetoothd` restarts
+
+On macOS 12 through Tahoe, Apple no longer attaches a kernel
+`*BluetoothHostControllerUSBTransport` driver to the USB interfaces;
+`bluetoothd` opens the `IOUSBHostDevice` / `IOUSBHostInterface` directly
+from userspace. When firmware loads (`FirmwareLoaded = Yes`) but
+`system_profiler SPBluetoothDataType` reports `Address: NULL`, `State: Off`,
+and `Chipset: BCM_4350C2`, `bluetoothd` is falling back from the external
+USB dongle path.
+
+Check the NVRAM state, loader diagnostics, and BroadTek's userspace HCI
+counters:
+
+```sh
+nvram -p | grep -i bluetooth
+ioreg -r -c RTW89BluetoothFirmware -d 1 | grep -E 'FirmwareLoaded|RTW89BT(Status|FailureStage|BDAddr|BDAddrValid|DeviceClass|DeviceClassNormalized|Final|ExtAdvProof|AdvertisingSets)'
+ioreg -lw0 | grep -iE '"broadtek-(hooks|commands|cmds-uc|cmds-dev|events|io-calls|endpoints|opcodes-uc|opcodes-cc)"'
+```
+
+1. Verify `bluetoothExternalDongleFailed` (`%00`) and
+   `bluetoothInternalControllerInfo` (14 zero bytes) are present in NVRAM.
+   Because OpenCore `NVRAM → Add` does not overwrite existing keys, add them
+   to `NVRAM → Delete` (along with `bluetoothHostControllerSwitchBehavior`)
+   or run OpenCore **Reset NVRAM** once if a prior failed boot latched
+   `bluetoothExternalDongleFailed = 01`.
+2. Verify `RTW89BTBDAddrValid = Yes` and check `RTW89BTDeviceClass`. On
+   composite devices with `bDeviceClass = 0`, v0.1.4 normalizes the registry
+   property to `0xE0` (disable with `rtw89_bt_keep_class=1`).
+3. Check `broadtek-cmds-uc`: `0` means `bluetoothd` never sent HCI commands
+   to the USB device (pre-HCI NVRAM, `bDeviceClass`, `board-id`, or a
+   `BlueToolFixup` mismatch on newer Tahoe builds—try `-btlfxboardid` if
+   NVRAM is already clean); a non-zero count with `broadtek-opcodes-uc` /
+   `broadtek-opcodes-cc` shows which HCI opcode stalled. Loader messages use
+   `IOLog` (`sudo dmesg | grep RTW89Bluetooth` shortly after boot before the
+   kernel ring buffer wraps).
+4. **macOS Tahoe 26.7.3 (`25G342`) `BlueToolFixup` vendor-check mismatch:**
+   If `sudo log stream --level debug --predicate 'process == "bluetoothd"'`
+   shows `[bm3_usb][IOThreadFunc] -- Error -- Still cannot find USB Bluetooth
+   Controller after 15 seconds` / `Transport layer initialization failed`
+   while running stock `BlueToolFixup 2.7.2`, the vendor check moved on
+   `25G342`. Test a Tahoe-updated `BlueToolFixup` build (such as the
+   `BlueToolFixup 2.7.6` Tahoe Hotfix from `kgp-macPro/AirportItlwm-Tahoe`).
+
 ## The iPhone cannot see the Mac
 
 Check that the internal USB Bluetooth port is mapped and that
-`airportRTLBluetooth.kext` loads after Lilu. Check that the effective
-boot arguments include `-broadtekbeta`. The old standalone advertising
-and firmware entries are replaced by the integrated Bluetooth bundle.
+`airportRTLBluetooth.kext` loads after Lilu. From v0.1.4, BroadTek targets
+Tahoe natively (`-broadtekbeta` is still accepted, `-broadtekoff` disables
+it). The old standalone advertising and firmware entries are replaced by the
+integrated Bluetooth bundle.
 
 ```sh
-ioreg -r -c RTW89BluetoothFirmware -d 1 | grep -E 'CFBundleIdentifierKernel|FirmwareLoaded|RTW89BTStatus|RTW89BTAdvertisingSets'
+ioreg -r -c RTW89BluetoothFirmware -d 1 | grep -E 'CFBundleIdentifierKernel|FirmwareLoaded|RTW89BTStatus|RTW89BTAdvertisingSets|RTW89BTExtAdvProof'
 ioreg -lw0 | grep -E '"broadtek-(started|btd-pages-patched|adv-injected|adv-inj-replies|adv-inj-failed|adv-inj-timeouts)"'
 ```
 

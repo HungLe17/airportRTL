@@ -59,6 +59,16 @@ public:
     uint8_t releaseUSBForHandoff();
     bool getFirmwareName(char *fwname, size_t len);
     const RTW89BT::AdvertisingCapabilities &advertisingCapabilities() const { return m_advertising; }
+    const char *failureStage() const { return m_failureStage ? m_failureStage : "unknown"; }
+    bool alreadyRunning() const { return m_alreadyRunning; }
+    bool haveInitialVersion() const { return m_haveInitialVer; }
+    const HciRpReadLocalVersion &initialVersion() const { return m_initialVer; }
+    bool haveFinalVersion() const { return m_haveFinalVer; }
+    const HciRpReadLocalVersion &finalVersion() const { return m_finalVer; }
+    uint8_t romVersion() const { return m_romVersion; }
+    uint8_t keyId() const { return m_keyId; }
+    bool haveBDAddr() const { return m_haveBDAddr; }
+    const uint8_t *bdAddr() const { return m_bdAddr; }
 
 private:
     bool hciCmd(uint16_t opcode, const void *param, uint8_t plen,
@@ -67,6 +77,7 @@ private:
     bool waitForCommandCredit(uint64_t deadline);
 
     bool readLocalVersion(HciRpReadLocalVersion *out);
+    bool readBDAddr(uint8_t out[6]);
     bool readRomVersion(uint8_t *version);
     bool readReg16(const RtlVendorCmd *cmd, uint8_t out[2]);
     void readAdvertisingCapabilities();
@@ -79,10 +90,18 @@ private:
     OSData *requestFirmwareData(const char *fwName, bool noWarn = false);
 
     RTW89BTTransport *m_pRTW89BTTransport = nullptr;
-    const RTW89BT::FirmwareProfile *m_icInfo;
-    uint8_t              m_romVersion;
-    uint8_t              m_keyId;
-    char                 m_fwName[48];
+    const RTW89BT::FirmwareProfile *m_icInfo = nullptr;
+    const char          *m_failureStage = "init";
+    uint8_t              m_romVersion = 0;
+    uint8_t              m_keyId = 0;
+    bool                 m_alreadyRunning = false;
+    bool                 m_haveInitialVer = false;
+    bool                 m_haveFinalVer = false;
+    bool                 m_haveBDAddr = false;
+    HciRpReadLocalVersion m_initialVer = {};
+    HciRpReadLocalVersion m_finalVer = {};
+    uint8_t              m_bdAddr[6] = {};
+    char                 m_fwName[48] = {};
 
     uint8_t              m_cmdBuf[260];
     uint8_t              m_evtBuf[260];

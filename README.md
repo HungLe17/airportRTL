@@ -3,7 +3,7 @@
 <p align="center"><strong>Realtek 8XXX (RTL8852BE) Wi-Fi, Bluetooth and AirDrop for macOS Tahoe</strong></p>
 
 <p align="center">
-  <a href="https://github.com/HungLe17/airportRTL/releases/tag/v0.1.3"><strong>Download v0.1.3</strong></a>
+  <a href="https://github.com/HungLe17/airportRTL/releases/tag/v0.1.4"><strong>Download v0.1.4</strong></a>
   &nbsp;·&nbsp;
   <a href="#compatibility">Compatibility</a>
   &nbsp;·&nbsp;
@@ -26,7 +26,7 @@ still need testers; a matching device ID is not proof of support.
 If you test another card, [open a compatibility report](https://github.com/HungLe17/airportRTL/issues/new?template=hardware-test.yml)
 with the device IDs, macOS build, OpenCore version, and what worked.
 
-| v0.1.3 download | What it provides |
+| v0.1.4 download | What it provides |
 | --- | --- |
 | [airportRTLWiFi.kext][wifi-download] | Station Wi-Fi and the AirLink AWDL adapter |
 | [airportRTLBluetooth.kext][bluetooth-download] | Realtek USB firmware loading and BLE advertising |
@@ -67,7 +67,7 @@ Continuity features also have their own device and OS requirements.
 
 ### Does airportRTL support macOS Sequoia or earlier?
 
-The current release, **v0.1.3**, targets **x86_64 macOS Tahoe 26.7.1**
+The current release, **v0.1.4**, targets **x86_64 macOS Tahoe 26.7.1**
 (build `25G241`, Darwin `25.6.0`). The OpenCore setup pins both airportRTL
 kexts to Darwin `25.6.0`, and the Bluetooth firmware loader requires Darwin
 25. **macOS Sequoia 15, Sonoma 14, Ventura 13 and older releases are
@@ -146,15 +146,24 @@ This recovered boot on the tested RTL8125 system, where wired Ethernet
 continued through a Lucy driver. The working test EFI uses
 `RTL812xLucy.kext`. [Ethernet driver maintainer's notes][ethernet-conflict]
 
-### 4. Boot and verify
+### 4. Configure Bluetooth NVRAM and boot
 
-1. Add `-broadtekbeta` to `NVRAM → Add → 7C436110-AB2A-4BBB-A880-FE41995C9F82 → boot-args`
-   for BLE advertising on Tahoe. Remove `rtw89_awdl=1` and
-   `rtw89_ble_extadv=1` if they are left over from AirBridgeRTL.
-2. The tested legacy Wi-Fi EFI used `Misc → Security → SecureBootModel = Disabled`.
+1. Under `NVRAM → Add → 7C436110-AB2A-4BBB-A880-FE41995C9F82`, add the two
+   Bluetooth keys required by `BlueToolFixup` on macOS Sequoia and Tahoe as
+   **Data** (if Bluetooth previously failed, also list them under
+   `NVRAM → Delete → 7C436110-AB2A-4BBB-A880-FE41995C9F82` or run OpenCore
+   **Reset NVRAM** once so a stale `bluetoothExternalDongleFailed = 01` value
+   is overwritten):
+   - `bluetoothExternalDongleFailed` = `00`
+   - `bluetoothInternalControllerInfo` = `0000000000000000000000000000` (14 bytes)
+2. BroadTek now targets Tahoe natively in v0.1.4 (keeping `-broadtekbeta` in
+   `boot-args` is still accepted, and `-broadtekoff` disables it). Remove
+   `rtw89_awdl=1` and `rtw89_ble_extadv=1` if they are left over from
+   AirBridgeRTL.
+3. The tested legacy Wi-Fi EFI used `Misc → Security → SecureBootModel = Disabled`.
    For the tested boot policy and settings for an EFI shared across macOS
    versions, see the [full installation guide](docs/INSTALL.md).
-3. Run `ocvalidate` from the same OpenCore release, boot the test EFI, and
+4. Run `ocvalidate` from the same OpenCore release, boot the test EFI, and
    check Wi-Fi, Bluetooth and AirDrop in both directions. If the test EFI
    fails to boot, select the saved working EFI from your firmware boot menu.
 
@@ -193,9 +202,9 @@ The build writes one versioned `.kext.zip` per kext to `build/airportRTL/`.
 
 Source notices and firmware licenses ship with their corresponding components.
 
-[release]: https://github.com/HungLe17/airportRTL/releases/tag/v0.1.3
-[wifi-download]: https://github.com/HungLe17/airportRTL/releases/download/v0.1.3/airportRTLWiFi-0.1.3.kext.zip
-[bluetooth-download]: https://github.com/HungLe17/airportRTL/releases/download/v0.1.3/airportRTLBluetooth-0.1.3.kext.zip
+[release]: https://github.com/HungLe17/airportRTL/releases/tag/v0.1.4
+[wifi-download]: https://github.com/HungLe17/airportRTL/releases/download/v0.1.4/airportRTLWiFi-0.1.4.kext.zip
+[bluetooth-download]: https://github.com/HungLe17/airportRTL/releases/download/v0.1.4/airportRTLBluetooth-0.1.4.kext.zip
 [lilu]: https://github.com/acidanthera/Lilu/releases
 [skywalk]: https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/d9604c36a432eaf243ea18659ff4d208187452d7/payloads/Kexts/Wifi/IOSkywalkFamily-v1.2.0.zip
 [legacy-io80211]: https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/d9604c36a432eaf243ea18659ff4d208187452d7/payloads/Kexts/Wifi/IO80211FamilyLegacy-v1.0.0.zip

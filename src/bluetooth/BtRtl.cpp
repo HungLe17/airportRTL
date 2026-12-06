@@ -27,8 +27,16 @@ initWithDevice(IOService *client, IOUSBHostDevice *dev)
         return false;
 
     m_icInfo = NULL;
+    m_failureStage = "usb-init";
     m_romVersion = 0;
     m_keyId = 0;
+    m_alreadyRunning = false;
+    m_haveInitialVer = false;
+    m_haveFinalVer = false;
+    m_haveBDAddr = false;
+    m_initialVer = {};
+    m_finalVer = {};
+    memset(m_bdAddr, 0, sizeof(m_bdAddr));
     m_fwName[0] = '\0';
     m_advertising = {};
     m_hciFlow = {};
@@ -36,12 +44,19 @@ initWithDevice(IOService *client, IOUSBHostDevice *dev)
     m_pRTW89BTTransport = new RTW89BTTransport();
     if (!m_pRTW89BTTransport || !m_pRTW89BTTransport->init(client, dev))
         return false;
-    if (!m_pRTW89BTTransport->initConfiguration())
+    if (!m_pRTW89BTTransport->initConfiguration()) {
+        m_failureStage = "usb-config";
         return false;
-    if (!m_pRTW89BTTransport->findInterface())
+    }
+    if (!m_pRTW89BTTransport->findInterface()) {
+        m_failureStage = "usb-interface";
         return false;
-    if (!m_pRTW89BTTransport->findPipes())
+    }
+    if (!m_pRTW89BTTransport->findPipes()) {
+        m_failureStage = "usb-pipes";
         return false;
+    }
+    m_failureStage = "none";
     return true;
 }
 
@@ -196,6 +211,20 @@ readLocalVersion(HciRpReadLocalVersion *out)
 }
 
 bool RTW89BTFirmwareCore::
+readBDAddr(uint8_t out[6])
+{
+    const uint8_t *p = NULL;
+    uint32_t plen = 0;
+    if (!hciCmd(HCI_OP_READ_BD_ADDR, NULL, 0, &p, &plen, HCI_CMD_TIMEOUT))
+        return false;
+    if (!RTW89BT::parseBDAddr(p, plen, out)) {
+        XYLog("read bd_addr failed (len %u status 0x%02x)\n", plen, plen ? p[0] : 0xff);
+        return false;
+    }
+    return true;
+}
+
+bool RTW89BTFirmwareCore::
 readRomVersion(uint8_t *version)
 {
     const uint8_t *p = NULL;
@@ -308,6 +337,8 @@ downloadFirmware(const uint8_t *data, uint32_t fwLen)
         XYLog("firmware version did not change after upload\n");
         return false;
     }
+    m_finalVer = ver;
+    m_haveFinalVer = true;
     XYLog("post-download HCI revision %04x LMP subversion %04x\n", ver.hci_rev, ver.lmp_subver);
     return true;
 }
@@ -322,8 +353,10 @@ OSData *RTW89BTFirmwareCore::requestFirmwareData(const char *name, bool noWarn)
 bool RTW89BTFirmwareCore::loadFirmware()
 {
     if (m_icInfo->readRomVersion) {
-        if (!readRomVersion(&m_romVersion))
+        if (!readRomVersion(&m_romVersion)) {
+            m_failureStage = "rom-version";
             return false;
+        }
         XYLog("rom_version %u\n", m_romVersion);
     }
 
@@ -333,17 +366,21 @@ bool RTW89BTFirmwareCore::loadFirmware()
     if (readReg16(&secProj, reg))
         m_keyId = reg[0];
     else {
+        m_failureStage = "key-id";
         XYLog("key-id read failed; refusing to choose security sections\n");
         return false;
     }
 
     OSData *fwRaw = requestFirmwareData(m_icInfo->filename);
-    if (!fwRaw)
+    if (!fwRaw) {
+        m_failureStage = "firmware-data";
         return false;
+    }
 
     OSData *payload = parseFirmware((uint8_t *)fwRaw->getBytesNoCopy(), fwRaw->getLength());
     OSSafeReleaseNULL(fwRaw);
     if (!payload) {
+        m_failureStage = "firmware-parse";
         XYLog("firmware parse failed\n");
         return false;
     }
@@ -351,42 +388,65 @@ bool RTW89BTFirmwareCore::loadFirmware()
     const bool ok = downloadFirmware((const uint8_t *)payload->getBytesNoCopy(),
                                      payload->getLength());
     OSSafeReleaseNULL(payload);
+    if (!ok)
+        m_failureStage = "firmware-download";
     return ok;
 }
 
 bool RTW89BTFirmwareCore::setup()
 {
     HciRpReadLocalVersion ver;
-    if (!hciCmd(HCI_OP_RESET, nullptr, 0, nullptr, nullptr, HCI_CMD_TIMEOUT) ||
-        !readLocalVersion(&ver))
+    if (!hciCmd(HCI_OP_RESET, nullptr, 0, nullptr, nullptr, HCI_CMD_TIMEOUT)) {
+        m_failureStage = "hci-reset";
         return false;
+    }
+    if (!readLocalVersion(&ver)) {
+        m_failureStage = "read-version";
+        return false;
+    }
+    m_initialVer = ver;
+    m_haveInitialVer = true;
     XYLog("hci_ver=%02x hci_rev=%04x lmp_ver=%02x lmp_subver=%04x\n",
           ver.hci_ver, ver.hci_rev, ver.lmp_ver, ver.lmp_subver);
 
     m_icInfo = RTW89BT::findRunningFirmwareProfile(ver.manufacturer, ver.lmp_subver,
                                                    ver.hci_rev, ver.hci_ver);
-    const bool alreadyRunning = m_icInfo != nullptr;
+    m_alreadyRunning = m_icInfo != nullptr;
     if (!m_icInfo)
         m_icInfo = RTW89BT::findFirmwareProfile(ver.manufacturer, ver.lmp_subver, ver.hci_rev, ver.hci_ver);
     if (!m_icInfo) {
+        m_failureStage = "unsupported-controller";
         XYLog("unsupported controller (lmp_subver %04x hci_rev %04x hci_ver %02x)\n",
               ver.lmp_subver, ver.hci_rev, ver.hci_ver);
         return false;
     }
     strlcpy(m_fwName, m_icInfo->chipName, sizeof(m_fwName));
     XYLog("matched %s\n", m_icInfo->chipName);
-    if (!alreadyRunning && !loadFirmware())
+    if (m_alreadyRunning) {
+        m_finalVer = ver;
+        m_haveFinalVer = true;
+    } else if (!loadFirmware()) {
         return false;
+    }
 
     readAdvertisingCapabilities(); // read-only, before releasing HCI USB ownership
+    m_haveBDAddr = readBDAddr(m_bdAddr);
+    if (m_haveBDAddr) {
+        char addrText[18] = {};
+        if (RTW89BT::formatBDAddr(m_bdAddr, addrText, sizeof(addrText)))
+            XYLog("controller BD_ADDR %s (valid=%u)\n", addrText,
+                  unsigned(RTW89BT::isNonZeroBDAddr(m_bdAddr)));
+    }
     uint64_t deadline;
     clock_interval_to_deadline(HCI_CMD_TIMEOUT, kMillisecondScale, &deadline);
     // USB must be idle and the last command settled before the next
     // transport starts reading events or sending commands on this device.
     if (!m_pRTW89BTTransport->canHandOff() || !waitForCommandCredit(deadline)) {
+        m_failureStage = "channel-unsettled";
         XYLog("HCI command channel unsettled; firmware handoff withheld\n");
         return false;
     }
-    XYLog("firmware %s for %s\n", alreadyRunning ? "already running" : "download complete", m_icInfo->chipName);
+    m_failureStage = "ok";
+    XYLog("firmware %s for %s\n", m_alreadyRunning ? "already running" : "download complete", m_icInfo->chipName);
     return true;
 }
