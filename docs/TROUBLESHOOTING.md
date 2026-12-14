@@ -25,6 +25,32 @@ IO80211 UUIDs. Confirm the test EFI actually booted by checking the
 airportRTL bundle identifiers. Restore the earlier complete EFI if the Mac
 stops booting. [Manual OpenCore installation](INSTALL.md)
 
+## Wi-Fi does not auto-join at boot, after toggle, or after wake
+
+On macOS Tahoe, if `enX` attaches after `airportd` starts—or after a Wi-Fi
+power toggle or sleep/wake—`airportd` can stay stuck with
+`isDriverAvailable == false` and reject automatic joins with
+`error 37 ('driver not available')`, even though manually clicking the network
+in the Wi-Fi menu still connects without asking for a password.
+
+Builds from `main` after v0.1.4 post `APPLE80211_M_DRIVER_AVAILABLE` (`0x37`)
+on startup, `CARD_CAPABILITIES` GET, enable, wake, and `POWER ON`, clear stale
+scan state on Wi-Fi off/sleep, and restore PCI D0 / `KEV_DL_LINK_ON` ordering
+on S3 wake.
+
+To inspect auto-join state and driver scan/availability telemetry after boot or
+toggling Wi-Fi off and on:
+
+```sh
+log show --last 2m --info --predicate 'subsystem == "com.apple.wifi" OR process == "airportd" OR process == "wifid"' | grep -iE 'auto.?join|driver.?avail|error 37|scan'
+ioreg -r -c AirPort_RTW89 -d 1 | grep -E 'RTW89 (Radio Up|Scanning|Last Scan|Scans|Link State|Link Error|Rejoin|Driver Available Posts)|OwlyNativeScansDeferred'
+sudo dmesg | grep -E 'AirPort_RTW89|rtw89' | tail -n 60
+```
+
+Look for a non-zero `RTW89 Driver Available Posts` counter in `ioreg` on builds
+with the fix, and note that `log show` requires `--info` to display `airportd`
+auto-join decisions.
+
 ## Bluetooth shows `Address: NULL`, `Chipset: BCM_4350C2`, or `bluetoothd` restarts
 
 On macOS 12 through Tahoe, Apple no longer attaches a kernel

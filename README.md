@@ -41,7 +41,7 @@ OpenCore 1.0.8 and an iPhone 8 Plus. The table includes follow-up reports.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Wi-Fi | **Works** | Joined a network on the hardware baseline. |
+| Wi-Fi | **Works** | Joined a network on the hardware baseline. Auto-join (`0x37`) and S3 wake fixes are in `main` for the next release after v0.1.4. |
 | Bluetooth LE advertising | **Works** | Firmware handoff and advertising verified. |
 | AirPods | **Works** | Full functionality reported, with handoff to phone. |
 | AirDrop | **Works** | 2 way file transfer confirmed with an iPhone 8 Plus. |

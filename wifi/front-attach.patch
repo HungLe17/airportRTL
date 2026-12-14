@@ -1,6 +1,6 @@
 --- AirPortRTW89Native.cpp
 +++ AirPortRTW89Native.cpp
-@@ -26,6 +26,12 @@
+@@ -27,6 +27,12 @@
  #if defined(OWLY_AWDL_SOFTWARE_SYNC) && OWLY_AWDL_SOFTWARE_SYNC
  #include "OwlyAwdlEntitlement.hpp"
  #include <kern/task.h>
@@ -13,7 +13,7 @@
  #endif
  
  #define LOG(fmt, ...) IOLog("AirPort_RTW89: " fmt "\n", ##__VA_ARGS__)
-@@ -74,6 +80,40 @@
+@@ -78,6 +84,40 @@
      /* OWLY_NATIVE_IDENTITY_BRIDGE_END */
  };
  
@@ -54,7 +54,7 @@
  /* The first bytes of a buffer, for the log. */
  
  /* True the first time @number is seen. The bitmap covers every request number
-@@ -423,19 +463,35 @@
+@@ -437,19 +477,35 @@
  {
      AirPort_RTW89 *me = static_cast<AirPort_RTW89 *>(self);
  
@@ -96,7 +96,7 @@
  }
  
  void AirPort_RTW89::nativeEvents()
-@@ -466,7 +522,8 @@
+@@ -482,7 +538,8 @@
  /* interface->postMessage(), once the front has handed over its functions */
  void AirPort_RTW89::nativePost(unsigned int msg, void *data, size_t len)
  {
@@ -106,7 +106,7 @@
          _ns->front.post_message(_ns->front.ctx, msg, data, len);
  }
  
-@@ -499,33 +556,38 @@
+@@ -546,33 +603,38 @@
   * ours; the kext must not publish its own interface. */
  bool AirPort_RTW89::connectFront()
  {
@@ -162,7 +162,7 @@
      back.version = RTW89_FRONT_API_VERSION;
      back.ctx = this;
      back.get_mac = backGetMac;
-@@ -544,14 +606,20 @@
+@@ -591,14 +653,20 @@
  #endif
  
      _native = true;         /* the callbacks below may come during the call */
@@ -185,7 +185,7 @@
          return false;
      }
      _front = front;
-@@ -560,6 +628,9 @@
+@@ -607,6 +675,9 @@
      IOLockLock(_owlyRxGateLock);
      _nativeClosing = false;
      const bool rxGateOpened = owly_abi6_gate_open(&_owlyRxGate);
@@ -195,7 +195,7 @@
      IOLockUnlock(_owlyRxGateLock);
      if (!rxGateOpened) {
          LOG("ABI6 RX gate refused open; disconnecting incomplete frontend");
-@@ -570,7 +641,7 @@
+@@ -617,7 +688,7 @@
      _dataReady = true;
      /* macOS decides when to join and when to join again */
      rtw89_glue_set_rejoin(false);
@@ -204,7 +204,7 @@
      return true;
  }
  
-@@ -581,21 +652,9 @@
+@@ -628,21 +699,9 @@
                                  const uint8_t src[6], const uint8_t dst[6],
                                  uint8_t channel,int8_t rssi,uint64_t received_us)
  {
@@ -229,7 +229,7 @@
  
      bool ok = false;
      /* Gate B never compiled this branch. In Gate C2, avoid putting a
-@@ -610,15 +669,12 @@
+@@ -657,15 +716,12 @@
  #else
                  (void)channel;(void)rssi;(void)received_us;
  #endif
@@ -246,7 +246,7 @@
      return ok;
  }
  #if defined(OWLY_NATIVE_PEER_DATA) && OWLY_NATIVE_PEER_DATA
-@@ -634,11 +690,29 @@
+@@ -681,11 +737,29 @@
      size_t n=mbuf_pkthdr_len(m);int rc=-ENETDOWN;
      if(self && self->_native && self->_ns && !self->_nativeClosing &&
         !self->_halting && !self->_asleep && self->_ns->airlink.enabled && n>=14 && n<=2062) {
@@ -280,7 +280,7 @@
      return rc ? kIOReturnOutputDropped : kIOReturnOutputSuccess;
  }
  int AirPort_RTW89::backNativeWindow(void *ctx,struct owly_link_window *out)
-@@ -680,8 +754,6 @@
+@@ -727,8 +801,6 @@
  
  void AirPort_RTW89::disconnectFront()
  {
@@ -289,7 +289,7 @@
  #if defined(OWLY_ABI6_FRONT_BRIDGE) && OWLY_ABI6_FRONT_BRIDGE
      /* Close admission under same lock as enter(), BEFORE _ns can be freed.
       * Do NOT hold gate during wait: active callback must be able to leave. */
-@@ -707,28 +779,30 @@
+@@ -754,28 +826,30 @@
      _nativeClosing = true;
  #endif
      if (!_front) return;
@@ -331,7 +331,7 @@
      _native = false;
      _front->release();
      _front = nullptr;
-@@ -742,6 +816,9 @@
+@@ -789,6 +863,9 @@
  
  void AirPort_RTW89::nativeRxFrame(const uint8_t *frame, size_t len)
  {
@@ -341,7 +341,7 @@
      mbuf_t m = _ns->front.alloc_packet(_ns->front.ctx, (unsigned int)len);
  
      if (!m)
-@@ -755,7 +832,9 @@
+@@ -802,7 +879,9 @@
  
  void AirPort_RTW89::nativeTxWake()
  {
@@ -352,7 +352,7 @@
  }
  
  /* The link state changed (publishLink() has the new one). */
-@@ -847,8 +926,23 @@
+@@ -902,8 +981,23 @@
                                    const uint8_t request_mac[6])
  {
      AirPort_RTW89 *me = static_cast<AirPort_RTW89 *>(ctx);
@@ -378,7 +378,7 @@
          return false;
      NativeState *ns = me->_ns;
  #if defined(OWLY_AWDL_SERVICE_LIFECYCLE) && OWLY_AWDL_SERVICE_LIFECYCLE
-@@ -881,9 +975,11 @@
+@@ -936,9 +1030,11 @@
  #if defined(OWLY_AWDL_SOFTWARE_SYNC) && OWLY_AWDL_SOFTWARE_SYNC
      } else if (event == RTW89_FRONT_VIF_DISABLED) {
  #if defined(OWLY_NATIVE_PEER_DATA) && OWLY_NATIVE_PEER_DATA

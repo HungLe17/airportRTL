@@ -63,7 +63,14 @@ package: wifi bluetooth
 
 bluetooth: airportRTL-bluetooth
 
-test: airportRTL-tests
+DRIVER_AVAIL_TEST := $(BUILD_DIR)/tests/driver_avail
+
+$(DRIVER_AVAIL_TEST): $(REFERENCE_WIFI)/tools/hosttest/driver_avail_test.cpp $(REFERENCE_WIFI)/src/kext/rtw89_driver_avail.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) -std=gnu++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I$(REFERENCE_WIFI)/src/kext $< -o $@
+
+test: airportRTL-tests $(DRIVER_AVAIL_TEST)
+	$(DRIVER_AVAIL_TEST)
 	python3 tests/layout_test.py
 
 check-wifi-firmware:
