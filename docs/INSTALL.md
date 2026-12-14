@@ -28,7 +28,7 @@ as the verified EFI.
 | `Lilu.kext` | 1.7.3 | [Lilu releases](https://github.com/acidanthera/Lilu/releases) |
 | `IOSkywalkFamily.kext` | Download labeled 1.2.0, executable UUID `035A9AD9-6CDE-362F-8DEC-B664BC6431EC` | [Pinned OCLP payload](https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/d9604c36a432eaf243ea18659ff4d208187452d7/payloads/Kexts/Wifi/IOSkywalkFamily-v1.2.0.zip) |
 | `IO80211FamilyLegacy.kext` | 1200.12.2b1, executable UUID `4C07538B-62EB-3D6D-AEF9-93BCDCF45FAB` | [Pinned OCLP payload](https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/d9604c36a432eaf243ea18659ff4d208187452d7/payloads/Kexts/Wifi/IO80211FamilyLegacy-v1.0.0.zip) |
-| `BlueToolFixup.kext` | 2.7.3 | [BrcmPatchRAM releases](https://github.com/acidanthera/BrcmPatchRAM/releases) |
+| `BlueToolFixup.kext` | 2.7.2+ (stock 2.7.2 verified on Tahoe 26.7.3; 2.7.3 also tested) | [BrcmPatchRAM releases](https://github.com/acidanthera/BrcmPatchRAM/releases) |
 | `AMFIPass.kext` | 1.4.1, present in the tested legacy Wi-Fi setup | [Pinned OCLP payload](https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/d9604c36a432eaf243ea18659ff4d208187452d7/payloads/Kexts/Acidanthera/AMFIPass-v1.4.1-RELEASE.zip) |
 
 Copy the dependencies to `EFI/OC/Kexts` as separate bundles, or reuse

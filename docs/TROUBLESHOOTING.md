@@ -60,13 +60,15 @@ ioreg -lw0 | grep -iE '"broadtek-(hooks|commands|cmds-uc|cmds-dev|events|io-call
    `broadtek-opcodes-cc` shows which HCI opcode stalled. Loader messages use
    `IOLog` (`sudo dmesg | grep RTW89Bluetooth` shortly after boot before the
    kernel ring buffer wraps).
-4. **macOS Tahoe 26.7.3 (`25G342`) `BlueToolFixup` vendor-check mismatch:**
-   If `sudo log stream --level debug --predicate 'process == "bluetoothd"'`
-   shows `[bm3_usb][IOThreadFunc] -- Error -- Still cannot find USB Bluetooth
-   Controller after 15 seconds` / `Transport layer initialization failed`
-   while running stock `BlueToolFixup 2.7.2`, the vendor check moved on
-   `25G342`. Test a Tahoe-updated `BlueToolFixup` build (such as the
-   `BlueToolFixup 2.7.6` Tahoe Hotfix from `kgp-macPro/AirportItlwm-Tahoe`).
+4. **If `bluetoothd` still cannot find the USB controller after clean NVRAM:**
+   Stock `BlueToolFixup 2.7.2` is verified working on macOS Tahoe 26.7.3
+   (`25G342`) once the two NVRAM keys above are applied cleanly (with
+   `NVRAM → Delete` or Reset NVRAM). Only if
+   `sudo log stream --level debug --predicate 'process == "bluetoothd"'`
+   still shows `[bm3_usb][IOThreadFunc] -- Error -- Still cannot find USB
+   Bluetooth Controller after 15 seconds` / `Transport layer initialization
+   failed` *after* confirming clean NVRAM, test a Tahoe-updated `BlueToolFixup`
+   build (or `-btlfxboardid`).
 
 ## The iPhone cannot see the Mac
 

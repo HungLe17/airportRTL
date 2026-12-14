@@ -89,9 +89,11 @@ All Wi-Fi IDs use vendor `10ec`.
 | RTL8922DE / DE-VS | `892d`, `882d`, `895d` |
 
 The Bluetooth loader targets RTL8852BU firmware. It matches USB IDs
-`13d3:3571`, `13d3:3570` and `0bda:b85b` and checks the controller's HCI
-identity before loading firmware. Version 0.1.3 adds USB matching for
-`0bda:b85c`. Pairing on that variant still needs hardware validation.
+`13d3:3571`, `13d3:3570`, `0bda:b85b`, and `0bda:b85c` and checks the
+controller's HCI identity before loading firmware. On `0bda:b85c`, firmware
+handoff and macOS controller initialization (`State: On`, valid address) are
+verified on Tahoe 26.7.3 (`25G342`) with v0.1.4, stock `BlueToolFixup 2.7.2`,
+and the required NVRAM keys; pairing and Continuity still need validation.
 [Device and feature details](docs/COMPATIBILITY.md)
 
 ## Install with OpenCore
@@ -123,7 +125,9 @@ name without `.kext`.
 | 6 | `airportRTLWiFi.kext` | `x86_64` | `25.6.0` | `25.6.0` | |
 | 7 | `BlueToolFixup.kext` | `Any` | `21.0.0` | empty | [BrcmPatchRAM releases][bluetoolfixup] |
 
-The tested EFI used Lilu 1.7.3 and BlueToolFixup 2.7.3. Leave out
+The tested EFIs used Lilu 1.7.3 and BlueToolFixup 2.7.2+ (stock
+`BlueToolFixup 2.7.2` from BrcmPatchRAM releases is verified on Tahoe 26.7.3;
+`2.7.3` was also tested). Leave out
 `IO80211FamilyLegacy.kext/Contents/PlugIns/AirPortBrcmNIC.kext` and its
 OpenCore entry. When migrating from an older driver setup, disable its
 `AirPort_RTW89`, `AirPortRTW89Front`, `OwlyAirLinkBridge`, standalone
