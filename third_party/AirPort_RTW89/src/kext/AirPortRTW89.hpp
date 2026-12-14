@@ -113,6 +113,8 @@ private:
     int nativeScanHostPayload(unsigned int number, const void *payload, uint32_t length,
                               const char *entry);
     bool joinAfterScan(const uint8_t *ssid, uint32_t ssidLen);
+    void wakeScanWaiters();
+    void waitForScanIdle(uint32_t maxWaitMs);
     static void scanDone(void *ctx, bool aborted);
     static void backGetMac(void *ctx, uint8_t mac[6]);
     static int backSetMac(void *ctx, const uint8_t mac[6]);
@@ -203,6 +205,7 @@ private:
     volatile bool _dataReady = false;       /* frames may pass between driver and stack */
     volatile SInt32 _txBusy = 0;            /* threads inside outputPacket() */
     IOLock *_commandLock = nullptr;     /* serialises setProperties and teardown */
+    IOLock *_scanWaitLock = nullptr;    /* wakes synchronous disconnected scan waiters */
     bool _pciOpen = false;
     bool _probed = false;
 };

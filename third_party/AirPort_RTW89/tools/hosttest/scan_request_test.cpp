@@ -18,10 +18,12 @@ int main(int argc, char **argv)
     assert(rtw89ScanSet40(0x802869c8UL, 10));
     assert(rtw89ScanSet40(0x802869c8UL, 86));
     assert(rtw89ScanGet40(0xc02869c9UL, 11));
+    assert(rtw89ScanGet40(0xc02869c9UL, 103));
     assert(!rtw89ScanSet40(0x802869c8UL, APPLE80211_IOC_ASSOCIATE));
     assert(!rtw89ScanGet40(0xc02869c9UL, APPLE80211_IOC_CIPHER_KEY));
     assert(!rtw89ScanSet40(0xc02869c9UL, 10));
     assert(!rtw89ScanGet40(0x802869c8UL, 11));
+    assert(!rtw89ScanGet40(0x802869c8UL, 103));
     assert(rtw89HostScanLayout(10, 5528) && rtw89HostScanLayout(86, 5352));
     assert(!rtw89HostScanLayout(86, sizeof(apple80211_scan_multiple_data)));
     assert(!rtw89HostScanLayout(APPLE80211_IOC_ASSOCIATE, 5352));
@@ -32,11 +34,13 @@ int main(int argc, char **argv)
     word(wire, 12, 1); word(wire, 16, sizeof(name));
     memcpy(wire+20, name, sizeof(name));
     word(wire, 52, 1); // second SSID is an empty wildcard
+    word(wire, 512, APPLE80211_SCAN_TYPE_FAST);
     word(wire, 528, 1); word(wire, 532, 1);
     word(wire, 536, 149); word(wire, 540, 0x92);
     apple80211_scan_data out = {};
     assert(rtw89DecodeHostScan(86, wire, sizeof(wire), out));
     assert(out.ssid_len == sizeof(name) && !memcmp(out.ssid, name, sizeof(name)));
+    assert(out.scan_type == APPLE80211_SCAN_TYPE_FAST);
     assert(out.num_channels == 1 && out.channels[0].channel == 149 && out.channels[0].flags == 0x92);
 
     // Empty entries before/after the target and duplicate targets are equivalent.
@@ -87,9 +91,11 @@ int main(int argc, char **argv)
     uint8_t single[5528] = {};
     word(single, 0, 1); word(single, 4, 3); word(single, 16, sizeof(name));
     memcpy(single+20, name, sizeof(name));
+    word(single, 52, APPLE80211_SCAN_TYPE_PASSIVE);
     word(single, 68, 1); word(single, 72, 1); word(single, 76, 6); word(single, 80, 0x8a);
     assert(rtw89DecodeHostScan(10, single, sizeof(single), out));
-    assert(out.ssid_len == sizeof(name) && out.num_channels == 1 && out.channels[0].channel == 6);
+    assert(out.ssid_len == sizeof(name) && out.scan_type == APPLE80211_SCAN_TYPE_PASSIVE &&
+           out.num_channels == 1 && out.channels[0].channel == 6);
     word(single, 16, 0); // channel-only directed scan
     assert(rtw89DecodeHostScan(10, single, sizeof(single), out));
     assert(out.ssid_len == 0 && out.num_channels == 1);
@@ -97,6 +103,45 @@ int main(int argc, char **argv)
     assert(!rtw89DecodeHostScan(10, single, sizeof(single), out));
     word(single, 16, 0); word(single, 68, 1000);
     assert(!rtw89DecodeHostScan(10, single, sizeof(single), out));
+
+    // Legacy Ventura apple80211_scan_multiple_data scan_type decoding.
+    apple80211_scan_multiple_data legacyMulti = {};
+    legacyMulti.version = APPLE80211_VERSION;
+    legacyMulti.scan_type = APPLE80211_SCAN_TYPE_FAST;
+    assert(rtw89DecodeHostScan(86, &legacyMulti, sizeof(legacyMulti), out));
+    assert(out.scan_type == APPLE80211_SCAN_TYPE_FAST);
+
+    // Host 0x8e0 scan result encoding (TIMESTAMP at +0x8d0) and age-ms helper.
+    assert(rtw89ScanAgeMs(1000000000ULL, 0) == 0);
+    assert(rtw89ScanAgeMs(1000000000ULL, 2000000000ULL) == 0);
+    assert(rtw89ScanAgeMs(5250000000ULL, 5000000000ULL) == 250);
+    assert(rtw89ScanAgeMs(0xffffffffffffffffULL, 1ULL) == 0x7fffffffU);
+
+    apple80211_scan_result sr = {};
+    sr.version = APPLE80211_VERSION;
+    sr.asr_unk = 1;
+    sr.asr_noise = -95;
+    sr.asr_rssi = -52;
+    sr.asr_snr = 43;
+    sr.asr_age = 12;
+    sr.asr_ssid_len = 4;
+    memcpy(sr.asr_ssid, "home", 4);
+    const uint64_t ts = 0x1122334455667788ULL;
+    uint8_t hostOut[kRtw89HostScanResultSize] = {};
+    rtw89EncodeHostScanResult(hostOut, sizeof(hostOut), &sr, ts);
+    assert(!memcmp(hostOut, &sr, sizeof(sr)));
+    uint64_t decodedTs = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        decodedTs |= static_cast<uint64_t>(hostOut[kRtw89HostScanResultTimestampOffset + i]) << (8 * i);
+    assert(decodedTs == ts);
+
+    // Ventura-sized output must not write past sizeof(apple80211_scan_result).
+    uint8_t venturaOut[sizeof(apple80211_scan_result) + 16];
+    memset(venturaOut, 0xaa, sizeof(venturaOut));
+    rtw89EncodeHostScanResult(venturaOut, sizeof(apple80211_scan_result), &sr, ts);
+    assert(!memcmp(venturaOut, &sr, sizeof(sr)));
+    for (size_t i = sizeof(apple80211_scan_result); i < sizeof(venturaOut); ++i)
+        assert(venturaOut[i] == 0xaa);
 
     // Optional private captures stay outside the repository. No names/addresses
     // are printed or committed; test the observed one-name-plus-wildcard shape.

@@ -3,7 +3,7 @@
 <p align="center"><strong>Realtek 8XXX (RTL8852BE) Wi-Fi, Bluetooth and AirDrop for macOS Tahoe</strong></p>
 
 <p align="center">
-  <a href="https://github.com/HungLe17/airportRTL/releases/tag/v0.1.4"><strong>Download v0.1.4</strong></a>
+  <a href="https://github.com/HungLe17/airportRTL/releases/tag/v0.1.5"><strong>Download v0.1.5</strong></a>
   &nbsp;·&nbsp;
   <a href="#compatibility">Compatibility</a>
   &nbsp;·&nbsp;
@@ -26,7 +26,7 @@ still need testers; a matching device ID is not proof of support.
 If you test another card, [open a compatibility report](https://github.com/HungLe17/airportRTL/issues/new?template=hardware-test.yml)
 with the device IDs, macOS build, OpenCore version, and what worked.
 
-| v0.1.4 download | What it provides |
+| v0.1.5 download | What it provides |
 | --- | --- |
 | [airportRTLWiFi.kext][wifi-download] | Station Wi-Fi and the AirLink AWDL adapter |
 | [airportRTLBluetooth.kext][bluetooth-download] | Realtek USB firmware loading and BLE advertising |
@@ -41,7 +41,7 @@ OpenCore 1.0.8 and an iPhone 8 Plus. The table includes follow-up reports.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Wi-Fi | **Works** | Joined a network on the hardware baseline. Auto-join (`0x37`) and S3 wake fixes are in `main` for the next release after v0.1.4. |
+| Wi-Fi | **Works** | Joined a network on the hardware baseline. Auto-join (boot/login/toggle) and S3 wake recovery verified in v0.1.5. |
 | Bluetooth LE advertising | **Works** | Firmware handoff and advertising verified. |
 | AirPods | **Works** | Full functionality reported, with handoff to phone. |
 | AirDrop | **Works** | 2 way file transfer confirmed with an iPhone 8 Plus. |
@@ -67,8 +67,8 @@ Continuity features also have their own device and OS requirements.
 
 ### Does airportRTL support macOS Sequoia or earlier?
 
-The current release, **v0.1.4**, targets **x86_64 macOS Tahoe 26.7.1**
-(build `25G241`, Darwin `25.6.0`). The OpenCore setup pins both airportRTL
+The current release, **v0.1.5**, targets **x86_64 macOS Tahoe 26.7.x**
+(tested on 26.7.1 `25G241` and 26.7.3 `25G342`, Darwin `25.6.0`). The OpenCore setup pins both airportRTL
 kexts to Darwin `25.6.0`, and the Bluetooth firmware loader requires Darwin
 25. **macOS Sequoia 15, Sonoma 14, Ventura 13 and older releases are
 unsupported.**
@@ -206,9 +206,9 @@ The build writes one versioned `.kext.zip` per kext to `build/airportRTL/`.
 
 Source notices and firmware licenses ship with their corresponding components.
 
-[release]: https://github.com/HungLe17/airportRTL/releases/tag/v0.1.4
-[wifi-download]: https://github.com/HungLe17/airportRTL/releases/download/v0.1.4/airportRTLWiFi-0.1.4.kext.zip
-[bluetooth-download]: https://github.com/HungLe17/airportRTL/releases/download/v0.1.4/airportRTLBluetooth-0.1.4.kext.zip
+[release]: https://github.com/HungLe17/airportRTL/releases/tag/v0.1.5
+[wifi-download]: https://github.com/HungLe17/airportRTL/releases/download/v0.1.5/airportRTLWiFi-0.1.5.kext.zip
+[bluetooth-download]: https://github.com/HungLe17/airportRTL/releases/download/v0.1.5/airportRTLBluetooth-0.1.5.kext.zip
 [lilu]: https://github.com/acidanthera/Lilu/releases
 [skywalk]: https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/d9604c36a432eaf243ea18659ff4d208187452d7/payloads/Kexts/Wifi/IOSkywalkFamily-v1.2.0.zip
 [legacy-io80211]: https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/d9604c36a432eaf243ea18659ff4d208187452d7/payloads/Kexts/Wifi/IO80211FamilyLegacy-v1.0.0.zip

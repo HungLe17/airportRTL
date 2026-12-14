@@ -536,6 +536,7 @@ static inline void list_splice_tail(struct list_head *list, struct list_head *he
 
 typedef s64 ktime_t;
 u64 rtw89_compat_ktime_ns(void);
+u64 rtw89_compat_continuous_ns(void);
 #define ktime_get() ((ktime_t)rtw89_compat_ktime_ns())
 #define ktime_get_boottime_ns() rtw89_compat_ktime_ns()
 static inline s64 ktime_us_delta(ktime_t later, ktime_t earlier) { return (later - earlier) / 1000; }

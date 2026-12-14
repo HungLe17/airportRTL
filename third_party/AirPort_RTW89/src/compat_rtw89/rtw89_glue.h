@@ -228,6 +228,10 @@ int rtw89_glue_scan_directed(const uint8_t *ssid, size_t ssid_len,
                              const uint16_t *freqs, size_t n_freqs);
 bool rtw89_glue_scanning(void);
 
+/* Continuous clock in nanoseconds (mach_continuous_time), matching userspace
+ * CLOCK_MONOTONIC_RAW used by CoreWiFi CWFScanResult timestamps. */
+uint64_t rtw89_glue_continuous_ns(void);
+
 struct rtw89_glue_bss {
     uint8_t  bssid[6];
     uint8_t  ssid_len;
@@ -240,6 +244,7 @@ struct rtw89_glue_bss {
     uint8_t  mode;              /* 0: 802.11a/b/g, 1: n, 2: ac, 3: ax, 4: be */
     uint16_t width;             /* MHz the AP operates on */
     uint8_t  security;          /* RTW89_GLUE_SEC_* bits; 0: open */
+    uint64_t last_seen_ns;      /* continuous clock ns when last heard / confirmed */
 };
 
 #define RTW89_GLUE_SEC_WEP_WPA1     0x01    /* encrypted, but not RSN: WEP or WPA1 only */

@@ -39,6 +39,8 @@ static_assert(sizeof(struct apple80211_scan_result) == 1164, "scan result layout
 struct AirPort_RTW89::NativeState {
     struct rtw89_front_ops front = {};
     struct apple80211_scan_result scanResult = {};
+    uint64_t scanResultTimestampNs = 0;
+    uint64_t currentNetworkTimestampNs = 0;
     unsigned int scanCursor = 0;
     /* the list being read, strongest first: addresses, taken when reading
      * starts (scanCursor 0) */
@@ -260,7 +262,8 @@ static uint32_t channelFlags(unsigned int freq, unsigned int width)
 /* A network of the scan list in the form IO80211 wants. @fullIes: all of its
  * elements (up to the field's 1024 bytes), else only the RSN element. */
 static void fillScanResult(const struct rtw89_glue_bss &bss, const uint8_t *ies, size_t iesLen,
-                           uint16_t beaconInt, struct apple80211_scan_result *d, bool fullIes)
+                           uint16_t beaconInt, uint64_t nowNs, uint64_t timestampNs,
+                           struct apple80211_scan_result *d, bool fullIes)
 {
     bzero(d, sizeof(*d));
     d->version = APPLE80211_VERSION;
@@ -268,6 +271,8 @@ static void fillScanResult(const struct rtw89_glue_bss &bss, const uint8_t *ies,
     d->asr_channel.channel = bss.channel;
     /* the AP's own width: macOS weighs it when it picks between networks */
     d->asr_channel.flags = channelFlags(bss.freq, bss.width ? bss.width : 20);
+    /* IO80211's _addScanResultToList gates NOISE/SNR export on asr_unk != 0. */
+    d->asr_unk = 1;
     d->asr_noise = -95;
     d->asr_rssi = bss.signal;
     d->asr_snr = (int16_t)(bss.signal - d->asr_noise);
@@ -276,6 +281,7 @@ static void fillScanResult(const struct rtw89_glue_bss &bss, const uint8_t *ies,
     memcpy(d->asr_bssid, bss.bssid, APPLE80211_ADDR_LEN);
     d->asr_ssid_len = bss.ssid_len > APPLE80211_MAX_SSID_LEN ? APPLE80211_MAX_SSID_LEN : bss.ssid_len;
     memcpy(d->asr_ssid, bss.ssid, d->asr_ssid_len);
+    d->asr_age = rtw89ScanAgeMs(nowNs, timestampNs);
 
     if (fullIes) {
         /* whole elements only: a cut one could trip macOS's parser */
@@ -467,8 +473,12 @@ void AirPort_RTW89::nativeEvents()
     if (events & (kNativeEventScanDone | kNativeEventScanAborted)) {
         UInt32 result = events & kNativeEventScanAborted ? 1 : 0;
 
-        _ns->scanInProgress = false;
-        _ns->scanCursor = 0;
+        /* Do not reset scanCursor if a synchronous SCAN_REQ wait already
+         * cleared scanInProgress and Apple80211Scan is iterating SCAN_RESULT. */
+        if (_ns->scanInProgress) {
+            _ns->scanInProgress = false;
+            _ns->scanCursor = 0;
+        }
         nativePost(APPLE80211_M_SCAN_DONE, &result, sizeof(result));
     }
     if (events & kNativeEventLink) {
@@ -499,7 +509,7 @@ void AirPort_RTW89::nativeDriverAvailable(bool available)
                                   available ? "AirPort_RTW89 ready" : "AirPort_RTW89 unavailable");
     nativePost(APPLE80211_M_DRIVER_AVAILABLE, ev, sizeof(*ev));
     setProperty("RTW89 Driver Available Posts",
-                static_cast<unsigned long long>(++_ns->driverAvailPosts), 32);
+                static_cast<unsigned long long>(__atomic_add_fetch(&_ns->driverAvailPosts, 1, __ATOMIC_RELAXED)), 32);
 }
 
 void AirPort_RTW89::nativeNotifyDriverAvailable()
@@ -511,8 +521,9 @@ void AirPort_RTW89::nativePowerChanged()
 {
     if (_ns) {
         /* Clear pre-sleep scan throttling so macOS reconnects immediately
-         * after S3 resume instead of waiting for a stale scan gap. */
-        _ns->scanInProgress = false;
+         * after S3 resume instead of waiting for a stale scan gap. Keep
+         * scanInProgress accurate if a bootstrap scan is still running. */
+        _ns->scanInProgress = rtw89_glue_scanning();
         _ns->scanBootstrapTried = false;
         _ns->lastConnectedScan = 0;
         _ns->scanAskedAt = 0;
@@ -838,11 +849,48 @@ void AirPort_RTW89::nativeLink(const struct rtw89_glue_link &link)
     _ns->wasJoining = joining;
 }
 
+void AirPort_RTW89::wakeScanWaiters()
+{
+    if (!_scanWaitLock)
+        return;
+    IOLockLock(_scanWaitLock);
+    IOLockWakeup(_scanWaitLock, &_scanWaitLock, false);
+    IOLockUnlock(_scanWaitLock);
+}
+
+void AirPort_RTW89::waitForScanIdle(uint32_t maxWaitMs)
+{
+    uint64_t endAbs = 0;
+
+    clock_interval_to_deadline(maxWaitMs, kMillisecondScale, &endAbs);
+    if (!_scanWaitLock) {
+        while (rtw89_glue_scanning() && !_halting && !_asleep && !_nativeClosing &&
+               mach_absolute_time() < endAbs)
+            IOSleep(10);
+        return;
+    }
+    IOLockLock(_scanWaitLock);
+    while (rtw89_glue_scanning() && !_halting && !_asleep && !_nativeClosing) {
+        uint64_t nowAbs = mach_absolute_time();
+
+        if (nowAbs >= endAbs)
+            break;
+        uint64_t stepAbs = 0;
+        clock_interval_to_deadline(100, kMillisecondScale, &stepAbs);
+        if (stepAbs > endAbs)
+            stepAbs = endAbs;
+        IOLockSleepDeadline(_scanWaitLock, &_scanWaitLock, stepAbs, THREAD_UNINT);
+    }
+    IOLockUnlock(_scanWaitLock);
+}
+
 /* A driver thread, with its locks held. */
 void AirPort_RTW89::scanDone(void *ctx, bool aborted)
 {
-    static_cast<AirPort_RTW89 *>(ctx)->nativeNotify(aborted ? kNativeEventScanAborted :
-                                                              kNativeEventScanDone);
+    AirPort_RTW89 *me = static_cast<AirPort_RTW89 *>(ctx);
+
+    me->wakeScanWaiters();
+    me->nativeNotify(aborted ? kNativeEventScanAborted : kNativeEventScanDone);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1141,7 +1189,8 @@ int AirPort_RTW89::backIoctl(void *ctx, void *interface, void *vif, void *ifnet,
         }
     }
 
-    const bool scanBridge = (isGet && reqType == APPLE80211_IOC_SCAN_RESULT) ||
+    const bool scanBridge = (isGet && (reqType == APPLE80211_IOC_SCAN_RESULT ||
+                                       reqType == APPLE80211_IOC_CURRENT_NETWORK)) ||
                             (isSet && (reqType == APPLE80211_IOC_SCAN_REQ ||
                                        reqType == APPLE80211_IOC_SCAN_REQ_MULTIPLE));
     const bool scalarPowerSave = isSet && len == 0 && reqType == APPLE80211_IOC_POWERSAVE;
@@ -1204,7 +1253,26 @@ int AirPort_RTW89::backIoctl(void *ctx, void *interface, void *vif, void *ifnet,
         void *out = IOMallocZero(len);
         if (!out)
             return ENOMEM;
-        memcpy(out, result, len < sizeof(*result) ? len : sizeof(*result));
+        rtw89EncodeHostScanResult(out, len, result, me->_ns->scanResultTimestampNs);
+        e = copyout(out, reqData, len);
+        IOFree(out, len);
+        return e;
+    }
+
+    if (isGet && reqType == APPLE80211_IOC_CURRENT_NETWORK) {
+        Scratch curBuf(sizeof(struct apple80211_scan_result));
+        if (!curBuf.p)
+            return ENOMEM;
+        int e = errnoOf(me->nativeRequest(false, reqType, curBuf.p));
+
+        if (e)
+            return e;
+        void *out = IOMallocZero(len);
+        if (!out)
+            return ENOMEM;
+        rtw89EncodeHostScanResult(out, len,
+                                  static_cast<const struct apple80211_scan_result *>(curBuf.p),
+                                  me->_ns->currentNetworkTimestampNs);
         e = copyout(out, reqData, len);
         IOFree(out, len);
         return e;
@@ -1625,14 +1693,11 @@ int AirPort_RTW89::nativeRequest(bool isSet, int number, void *data)
         uint8_t wantSsid[APPLE80211_MAX_SSID_LEN];
         uint16_t wantFreqs[APPLE80211_MAX_CHANNELS];
         size_t wantSsidLen = 0, nWantFreqs = 0;
+        uint32_t scanType = APPLE80211_SCAN_TYPE_ACTIVE;
         int ret;
 
         if (!isSet)
             return kIOReturnUnsupported;
-        /* a second request while one runs is answered by the same scan */
-        if (_ns->scanInProgress)
-            return kIOReturnSuccess;
-        _ns->scanCursor = 0;
         /*
          * What was actually asked for. Until now the request was thrown away
          * and every scan was a wildcard one: macOS says which network and
@@ -1641,11 +1706,12 @@ int AirPort_RTW89::nativeRequest(bool isSet, int number, void *data)
          * be answered out of the cache below before the hotspot is ever
          * heard (issue #7).
          */
-        if (number == APPLE80211_IOC_SCAN_REQ) {
+        if (number == APPLE80211_IOC_SCAN_REQ && data) {
             const struct apple80211_scan_data *d =
                 static_cast<const struct apple80211_scan_data *>(data);
             uint32_t n = d->num_channels;
 
+            scanType = d->scan_type;
             if (d->ssid_len > 0 && d->ssid_len <= sizeof(wantSsid)) {
                 wantSsidLen = d->ssid_len;
                 memcpy(wantSsid, d->ssid, wantSsidLen);
@@ -1659,6 +1725,20 @@ int AirPort_RTW89::nativeRequest(bool isSet, int number, void *data)
                 if (freq)
                     wantFreqs[nWantFreqs++] = freq;
             }
+        } else if (number == APPLE80211_IOC_SCAN_REQ_MULTIPLE && data) {
+            const struct apple80211_scan_multiple_data *m =
+                static_cast<const struct apple80211_scan_multiple_data *>(data);
+
+            scanType = m->scan_type;
+        }
+
+        /* Cache-only scan: answer from existing BSSes without touching RF. */
+        if (scanType == APPLE80211_SCAN_TYPE_FAST) {
+            UInt32 result = 0;
+
+            _ns->scanCursor = 0;
+            nativePost(APPLE80211_M_SCAN_DONE, &result, sizeof(result));
+            return kIOReturnSuccess;
         }
 
         /* RTLAirLink: while an AWDL peer is configured, scans are thinned
@@ -1668,6 +1748,38 @@ int AirPort_RTW89::nativeRequest(bool isSet, int number, void *data)
         const bool awdlProtected=rtw89_glue_awdl_scan_protect(&awdlBusy);
         setProperty("OwlyNativeScanProtected",awdlProtected);
         setProperty("OwlyNativeScanBusy",awdlBusy);
+
+        /* On Sonoma/Sequoia/Tahoe with legacy IO80211Family, Apple80211Scan has
+         * no IO80211UserClient to wait on APPLE80211_M_SCAN_DONE and reads
+         * SCAN_RESULT immediately after SCAN_REQ returns. Wait synchronously
+         * for disconnected live scans so auto-join gets freshly stamped results
+         * instead of stale cache entries or dropped follow-up scans. */
+        const bool syncWait = version_major >= 23 &&
+                              link.state == RTW89_GLUE_LINK_DOWN &&
+                              !awdlProtected &&
+                              !_halting && !_asleep && !_nativeClosing;
+
+        /* a second request while one runs is answered by the same scan */
+        if (_ns->scanInProgress || rtw89_glue_scanning()) {
+            if (!syncWait)
+                return kIOReturnSuccess;
+            waitForScanIdle(8000);
+            if (_halting || _asleep || _nativeClosing)
+                return kIOReturnSuccess;
+            if (!rtw89_glue_scanning()) {
+                _ns->scanInProgress = false;
+                _ns->scanCursor = 0;
+                /* A wildcard scan that just finished already covers non-hidden
+                 * probes; if a specific hidden SSID was requested, run its
+                 * directed probe now that the radio is idle. */
+                if (!wantSsidLen)
+                    return kIOReturnSuccess;
+            } else {
+                return kIOReturnSuccess;
+            }
+        }
+        _ns->scanCursor = 0;
+
         if ((link.state != RTW89_GLUE_LINK_DOWN || awdlProtected) && !wantSsidLen && !nWantFreqs) {
             /*
              * Connected (or with a real AWDL peer), and nothing in particular asked for: a real scan at
@@ -1714,8 +1826,27 @@ int AirPort_RTW89::nativeRequest(bool isSet, int number, void *data)
             ret = rtw89_glue_scan();
         IOLockUnlock(_commandLock);
         if (ret) {
+            if (ret == -16) {
+                _ns->scanInProgress = rtw89_glue_scanning();
+                if (syncWait) {
+                    waitForScanIdle(8000);
+                    if (!rtw89_glue_scanning()) {
+                        _ns->scanInProgress = false;
+                        _ns->scanCursor = 0;
+                    }
+                    return kIOReturnSuccess;
+                }
+                return kIOReturnBusy;
+            }
             _ns->scanInProgress = false;
-            return ret == -16 ? kIOReturnBusy : kIOReturnError;
+            return kIOReturnError;
+        }
+        if (syncWait) {
+            waitForScanIdle(8000);
+            if (!rtw89_glue_scanning()) {
+                _ns->scanInProgress = false;
+                _ns->scanCursor = 0;
+            }
         }
         return kIOReturnSuccess;
     }
@@ -1766,7 +1897,10 @@ int AirPort_RTW89::nativeRequest(bool isSet, int number, void *data)
                 continue;
             /* all elements: without HT/VHT/HE ones macOS takes every network
              * for 802.11a/g */
-            fillScanResult(bss, ies, len, beaconInt, &_ns->scanResult, true);
+            const uint64_t nowNs = rtw89_glue_continuous_ns();
+            const uint64_t tsNs = bss.last_seen_ns ? bss.last_seen_ns : nowNs;
+            _ns->scanResultTimestampNs = tsNs;
+            fillScanResult(bss, ies, len, beaconInt, nowNs, tsNs, &_ns->scanResult, true);
             *out = &_ns->scanResult;
             return kIOReturnSuccess;
         }
@@ -1822,8 +1956,11 @@ int AirPort_RTW89::nativeRequest(bool isSet, int number, void *data)
             bss.channel = (uint8_t)channelOfFreq(link.freq);
             bss.signal = link.signal;
         }
-        fillScanResult(bss, ies, len, beaconInt, static_cast<struct apple80211_scan_result *>(data),
-                       true);
+        const uint64_t nowNs = rtw89_glue_continuous_ns();
+        const uint64_t tsNs = bss.last_seen_ns ? bss.last_seen_ns : nowNs;
+        _ns->currentNetworkTimestampNs = tsNs;
+        fillScanResult(bss, ies, len, beaconInt, nowNs, tsNs,
+                       static_cast<struct apple80211_scan_result *>(data), true);
         return kIOReturnSuccess;
     }
     case kIocBeaconInfo: {

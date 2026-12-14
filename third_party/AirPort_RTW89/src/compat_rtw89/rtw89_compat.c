@@ -3,6 +3,7 @@
 
 #include "rtw89_compat.h"
 #include <kern/clock.h>
+#include <mach/mach_time.h>
 #include <sys/random.h>
 
 /* ------------------------------------------------------------------ */
@@ -14,6 +15,14 @@ u64 rtw89_compat_ktime_ns(void)
     u64 ns;
 
     absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
+    return ns;
+}
+
+u64 rtw89_compat_continuous_ns(void)
+{
+    u64 ns;
+
+    absolutetime_to_nanoseconds(mach_continuous_time(), &ns);
     return ns;
 }
 

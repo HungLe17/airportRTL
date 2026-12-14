@@ -33,10 +33,13 @@ power toggle or sleep/wake—`airportd` can stay stuck with
 `error 37 ('driver not available')`, even though manually clicking the network
 in the Wi-Fi menu still connects without asking for a password.
 
-Builds from `main` after v0.1.4 post `APPLE80211_M_DRIVER_AVAILABLE` (`0x37`)
-on startup, `CARD_CAPABILITIES` GET, enable, wake, and `POWER ON`, clear stale
-scan state on Wi-Fi off/sleep, and restore PCI D0 / `KEV_DL_LINK_ON` ordering
-on S3 wake.
+From v0.1.5, `airportRTLWiFi` posts `APPLE80211_M_DRIVER_AVAILABLE` (`0x37`)
+on startup, `CARD_CAPABILITIES` GET, enable, wake, and `POWER ON`, populates
+the `0x8e0` `SCAN_RESULT` / `CURRENT_NETWORK` `TIMESTAMP` (`+0x8d0`) with
+`mach_continuous_time`, waits synchronously for disconnected live scans so
+CoreWiFi `maxCacheAge` filtering does not discard fresh scan results, clears
+stale scan state on Wi-Fi off/sleep, and restores PCI D0 / `KEV_DL_LINK_ON`
+ordering on S3 wake.
 
 To inspect auto-join state and driver scan/availability telemetry after boot or
 toggling Wi-Fi off and on:

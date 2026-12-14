@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := package
 .DELETE_ON_ERROR:
 
-AIRPORTRTL_VERSION := 0.1.4
+AIRPORTRTL_VERSION := 0.1.5
 BUILD_DIR ?= build/airportRTL
 WIFI_BUILD_DIR := $(abspath $(BUILD_DIR))/wifi-link
 MKSDK := ./third_party/MacKernelSDK
@@ -64,13 +64,19 @@ package: wifi bluetooth
 bluetooth: airportRTL-bluetooth
 
 DRIVER_AVAIL_TEST := $(BUILD_DIR)/tests/driver_avail
+SCAN_REQUEST_TEST := $(BUILD_DIR)/tests/scan_request
 
 $(DRIVER_AVAIL_TEST): $(REFERENCE_WIFI)/tools/hosttest/driver_avail_test.cpp $(REFERENCE_WIFI)/src/kext/rtw89_driver_avail.hpp
 	@mkdir -p $(dir $@)
 	$(CXX) -std=gnu++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I$(REFERENCE_WIFI)/src/kext $< -o $@
 
-test: airportRTL-tests $(DRIVER_AVAIL_TEST)
+$(SCAN_REQUEST_TEST): $(REFERENCE_WIFI)/tools/hosttest/scan_request_test.cpp $(REFERENCE_WIFI)/src/kext/rtw89_scan_ioctl.hpp
+	@mkdir -p $(dir $@)
+	$(CXX) -isysroot $(SDK) -std=gnu++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -D__IO80211_TARGET=__MAC_13_0 -idirafter $(MKSDK)/Headers $< -o $@
+
+test: airportRTL-tests $(DRIVER_AVAIL_TEST) $(SCAN_REQUEST_TEST)
 	$(DRIVER_AVAIL_TEST)
+	$(SCAN_REQUEST_TEST)
 	python3 tests/layout_test.py
 
 check-wifi-firmware:

@@ -1247,6 +1247,7 @@ void rtw89_glue_note_bss(const u8 *frame, size_t len, u16 freq, s8 signal)
             e->pub.signal = signal;
         e->scan_gen = glue.scan_gen;
         e->last_seen = jiffies;
+        e->pub.last_seen_ns = rtw89_compat_continuous_ns();
         e->pub.seen++;
     }
     spin_unlock(&glue.bss_lock);
@@ -1952,6 +1953,18 @@ static void glue_bss_expire(void)
 
 static void glue_scan_done(void *ctx, bool aborted)
 {
+    /* Stamp BSSes heard during this scan with the scan completion continuous
+     * time before clearing glue.scanning so synchronous scan waiters and
+     * CoreWiFi maxCacheAge filters see fresh timestamps on live scan results. */
+    if (!aborted) {
+        const u64 done_ns = rtw89_compat_continuous_ns();
+
+        spin_lock(&glue.bss_lock);
+        for (unsigned int i = 0; i < glue.n_bss; i++)
+            if (glue.bss[i].scan_gen == glue.scan_gen)
+                glue.bss[i].pub.last_seen_ns = done_ns;
+        spin_unlock(&glue.bss_lock);
+    }
     glue.scanning = false;
     glue.last_scan_ms = jiffies_to_msecs(jiffies - glue.scan_started);
     if (glue.scan_connected)
@@ -4028,6 +4041,11 @@ static const u8 glue_ies_5ghz[] = {
 bool rtw89_glue_scanning(void)
 {
     return glue.scanning;
+}
+
+uint64_t rtw89_glue_continuous_ns(void)
+{
+    return rtw89_compat_continuous_ns();
 }
 
 static int glue_scan_locked(const u8 *name, size_t name_len,

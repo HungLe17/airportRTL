@@ -410,6 +410,9 @@ bool AirPort_RTW89::start(IOService *provider)
     _commandLock = IOLockAlloc();
     if (!_commandLock)
         return false;
+    _scanWaitLock = IOLockAlloc();
+    if (!_scanWaitLock)
+        return false;
 #if defined(OWLY_ABI6_FRONT_BRIDGE) && OWLY_ABI6_FRONT_BRIDGE
     _owlyRxGateLock = IOLockAlloc();
     if (!_owlyRxGateLock)
@@ -506,12 +509,16 @@ bool AirPort_RTW89::start(IOService *provider)
     _powerNotifier = registerPrioritySleepWakeInterest(&AirPort_RTW89::powerEvent, this);
     if (connectFront()) {
         /* Wi-Fi is on until macOS says otherwise */
+        IOLockLock(_commandLock);
         int up = radioUp();
+        IOLockUnlock(_commandLock);
 
-        if (up)
+        if (up) {
             LOG("could not start the radio: %d", up);
-        else
-            nativeNotifyDriverAvailable();
+        } else {
+            nativeDriverAvailable(true);
+            nativePowerChanged();
+        }
         publishLink();
     } else if (!setupInterface()) {
         LOG("could not create the network interface");
@@ -904,6 +911,7 @@ void AirPort_RTW89::sleepRadio()
     if (wasUp)
         rtw89_glue_down();
     IOLockUnlock(_commandLock);
+    wakeScanWaiters();
     if (wasUp)
         publishLink();
     LOG("going to sleep: radio %s", wasUp ? "off" : "was already off");
@@ -947,6 +955,8 @@ void AirPort_RTW89::wakeRadio()
 
 void AirPort_RTW89::teardown()
 {
+    _halting = true;
+    wakeScanWaiters();
     if (_powerNotifier) {
         _powerNotifier->remove();
         _powerNotifier = nullptr;
@@ -1027,6 +1037,10 @@ void AirPort_RTW89::free()
         _owlyRxGateLock = nullptr;
     }
 #endif
+    if (_scanWaitLock) {
+        IOLockFree(_scanWaitLock);
+        _scanWaitLock = nullptr;
+    }
     if (_commandLock) {
         IOLockFree(_commandLock);
         _commandLock = nullptr;
