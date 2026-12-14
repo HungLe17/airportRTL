@@ -41,7 +41,8 @@ OpenCore 1.0.8 and an iPhone 8 Plus. The table includes follow-up reports.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Wi-Fi | **Works** | Joined a network on the hardware baseline. Auto-join (boot/login/toggle) and S3 wake recovery verified in v0.1.5. |
+| Wi-Fi | **Works** | Joined a network on the hardware baseline. |
+| Wi-Fi auto-join | **Works** | Auto-join at boot/login and after Wi-Fi toggle verified on Tahoe 26.7.3 in v0.1.5. |
 | Bluetooth LE advertising | **Works** | Firmware handoff and advertising verified. |
 | AirPods | **Works** | Full functionality reported, with handoff to phone. |
 | AirDrop | **Works** | 2 way file transfer confirmed with an iPhone 8 Plus. |
